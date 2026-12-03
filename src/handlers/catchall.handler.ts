@@ -23,11 +23,11 @@ export async function catchAllHandler(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
-  const requestPath = request.url.split('?')[0]; // Ignorar query params para el matching
+  const [requestPath, rawQuery = ''] = request.url.split('?');
   const requestMethod = request.method;
 
   try {
-    const result = await findMatchingEndpoint(requestPath, requestMethod);
+    const result = await findMatchingEndpoint(requestPath, requestMethod, new URLSearchParams(rawQuery));
 
     if (!result) {
       reply

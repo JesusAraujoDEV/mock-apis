@@ -37,9 +37,27 @@ function getMatcher(pattern: string): MatchFunction<Record<string, string>> {
  */
 export async function findMatchingEndpoint(
   requestPath: string,
-  requestMethod: string
+  requestMethod: string,
+  requestQuery: URLSearchParams = new URLSearchParams()
 ): Promise<MatchedEndpoint | null> {
   const method = requestMethod.toUpperCase();
+
+  // 0. Endpoints guardados con query (ej. /api/orders?order_number=123): responden solo si el
+  //    request trae todos esos parámetros con el mismo valor. Gana el más específico.
+  //    Los endpoints sin '?' no cambian de comportamiento.
+  if ([...requestQuery.keys()].length > 0) {
+    const queryResult = await query<Endpoint>(
+      `SELECT id, path, method, response_type, response_body, status_code, is_active
+       FROM endpoints
+       WHERE method = $1 AND is_active = true AND path LIKE $2
+       ORDER BY length(path) DESC`,
+      [method, `${requestPath.replace(/[\\%_]/g, '\\$&')}?%`]
+    );
+    const hit = queryResult.rows.find((row) => queryMatches(row.path, requestQuery));
+    if (hit) {
+      return { endpoint: hit, params: {} };
+    }
+  }
 
   // 1. Intentar match exacto (la mayoría de los casos)
   const exactResult = await query<Endpoint>(
@@ -58,7 +76,7 @@ export async function findMatchingEndpoint(
   const paramResult = await query<Endpoint>(
     `SELECT id, path, method, response_type, response_body, status_code, is_active
      FROM endpoints
-     WHERE method = $1 AND is_active = true AND path LIKE '%:%'
+     WHERE method = $1 AND is_active = true AND path LIKE '%:%' AND path NOT LIKE '%?%'
      ORDER BY path DESC`,
     [method]
   );
@@ -77,6 +95,12 @@ export async function findMatchingEndpoint(
   }
 
   return null;
+}
+
+/** true si todos los parámetros del query guardado están en el request con el mismo valor. */
+export function queryMatches(storedPath: string, requestQuery: URLSearchParams): boolean {
+  const stored = new URLSearchParams(storedPath.split('?')[1] ?? '');
+  return [...stored.entries()].every(([key, value]) => requestQuery.getAll(key).includes(value));
 }
 
 /**
