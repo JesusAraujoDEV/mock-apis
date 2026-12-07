@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { config } from './config/env';
-import { closePool } from './config/database';
+import { closePool, query } from './config/database';
 import { catchAllHandler } from './handlers/catchall.handler';
 import { healthHandler } from './handlers/health.handler';
 import { clearMatcherCache } from './services/endpoint.service';
@@ -66,8 +66,17 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 // --- Arranque ---
+// El índice viejo incluía response_body y Postgres rechaza filas de índice de más de ~2,7 KB,
+// así que ningún endpoint podía tener una respuesta grande. Idempotente: corre en cada arranque.
+async function fixLookupIndex(): Promise<void> {
+  await query('DROP INDEX IF EXISTS idx_endpoints_active_lookup');
+  await query(`CREATE INDEX IF NOT EXISTS idx_endpoints_active_lookup_v2
+    ON endpoints (path, method) INCLUDE (id, response_type, status_code) WHERE is_active = true`);
+}
+
 async function start(): Promise<void> {
   try {
+    await fixLookupIndex().catch((err) => fastify.log.warn({ err }, 'No se pudo corregir el índice de búsqueda'));
     await fastify.listen({ port: config.server.port, host: config.server.host });
     fastify.log.info(
       `Mock Engine running on http://${config.server.host}:${config.server.port}`

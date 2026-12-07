@@ -70,9 +70,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_endpoints_path_method_unique
     ON mockapis.endpoints (path, method);
 
 -- Índice parcial optimizado para búsquedas del catch-all (solo endpoints activos)
-CREATE INDEX IF NOT EXISTS idx_endpoints_active_lookup
+-- Sin response_body en INCLUDE: Postgres limita la fila de índice a ~2,7 KB
+CREATE INDEX IF NOT EXISTS idx_endpoints_active_lookup_v2
     ON mockapis.endpoints (path, method)
-    INCLUDE (id, response_type, response_body, status_code)
+    INCLUDE (id, response_type, status_code)
     WHERE is_active = true;
 
 -- Índice para búsqueda de rutas parametrizadas (contienen ':')
